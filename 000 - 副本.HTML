@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>SCP: 设施突围 </title>
+<style>
+body { margin: 0; overflow: hidden; background: #111; font-family: 'Courier New', Courier, monospace; color: #0f0; user-select: none; }
+canvas { display: block; image-rendering: pixelated; position: absolute; top: 0; left: 0; z-index: 1; }
+/* UI 层级 */
+#char-select, #ui, #broadcast-banner, #chat-log, #controls, #gameover, .hint-box {
+    position: absolute; z-index: 100; pointer-events: none;
+}
+#char-select, #restart-btn, #chat-log, #controls { pointer-events: auto; }
+
+#char-select { top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.95); display: flex; flex-direction: column; justify-content: center; align-items: center; }
+#char-select h1 { font-size: 48px; color: #fff; text-transform: uppercase; letter-spacing: 5px; margin-bottom: 10px; text-shadow: 0 0 20px #0f0; }
+#char-select p { color: #aaa; margin-bottom: 50px; font-size: 18px; }
+.char-container { display: flex; gap: 40px; }
+.char-card { width: 300px; padding: 30px; background: #222; border: 2px solid #444; cursor: pointer; transition: 0.3s; text-align: center; position: relative; overflow: hidden; pointer-events: auto; }
+.char-card:hover { transform: translateY(-10px); border-color: #0f0; box-shadow: 0 0 30px rgba(0, 255, 0, 0.2); }
+.char-card.d-class:hover { border-color: #ff8800; box-shadow: 0 0 30px rgba(255, 136, 0, 0.3); }
+.char-card.security:hover { border-color: #0044cc; box-shadow: 0 0 30px rgba(0, 68, 204, 0.3); }
+.char-icon { width: 80px; height: 80px; margin: 0 auto 20px; border-radius: 50%; background: #333; display: flex; justify-content: center; align-items: center; font-size: 40px; }
+.char-title { font-size: 24px; font-weight: bold; color: #fff; margin-bottom: 10px; }
+.char-desc { font-size: 14px; color: #ccc; line-height: 1.6; text-align: left; margin-bottom: 20px; height: 200px; overflow-y: auto; }
+.char-stats { font-size: 12px; color: #888; text-align: left; }
+.stat-row { display: flex; justify-content: space-between; margin-bottom: 5px; }
+.bar { width: 100px; height: 6px; background: #444; }
+.bar-fill { height: 100%; background: #0f0; }
+
+#ui { top: 20px; left: 20px; display: none; }
+.stat-box { background: rgba(0, 20, 0, 0.7); border: 2px solid #0f0; padding: 10px; margin-bottom: 10px; width: 280px; box-shadow: 0 0 10px rgba(0, 255, 0, 0.3); backdrop-filter: blur(2px); }
+.stat-label { font-size: 14px; color: #ccffcc; font-weight: bold; }
+.stat-val { font-size: 20px; font-weight: bold; float: right; color: #fff; }
+#hp-bar, #stamina-bar, #blink-bar { height: 12px; background: #333; margin-top: 5px; width: 100%; border: 1px solid #555; position: relative; }
+#hp-fill { height: 100%; background: linear-gradient(90deg, #f00, #0f0); width: 100%; transition: width 0.2s; }
+#stamina-fill { height: 100%; background: linear-gradient(90deg, #aa0, #ff0); width: 100%; transition: width 0.2s; }
+#blink-fill { height: 100%; background: #0ff; width: 0%; transition: width 0.1s; }
+
+#broadcast-banner { top: 15%; width: 100%; text-align: center; font-size: 28px; font-weight: bold; display: none; background: rgba(0,0,0,0.8); padding: 15px 0; border-top: 2px solid #f00; border-bottom: 2px solid #f00; text-shadow: 0 0 10px red; }
+.broadcast-normal { color: #ff3333; animation: blink 0.6s infinite; }
+.broadcast-hacked { color: #0f0; font-family: 'Courier New', monospace; text-shadow: 0 0 5px #0f0; background-color: rgba(0, 20, 0, 0.9); border-color: #0f0; }
+@keyframes blink { 50% { opacity: 0.7; } }
+
+#chat-log { bottom: 20px; left: 20px; width: 450px; height: 240px; background: rgba(0, 0, 0, 0.85); border: 2px solid #444; border-radius: 5px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 10px; font-size: 14px; display: none; }
+#chat-log::before { content: "设施广播频道 // O5 监控"; position: absolute; top: 5px; left: 10px; color: #666; font-size: 12px; }
+.log-entry { margin: 2px 0; padding: 2px 5px; border-left: 3px solid transparent; animation: fadeIn 0.3s; }
+.log-info { color: #ccc; border-color: #0f0; }
+.log-danger { color: #ff5555; border-color: #f00; font-weight: bold; }
+.log-warn { color: #ffaa00; border-color: #fa0; }
+.log-sys { color: #00ffff; border-color: #0ff; }
+.log-079 { color: #0f0; border-color: #0f0; font-family: 'Courier New', monospace; text-shadow: 0 0 2px #0f0; }
+.log-recruit { color: #0f0; border-color: #0f0; font-weight: bold; }
+@keyframes fadeIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+
+#controls { bottom: 20px; right: 20px; width: 320px; background: rgba(0, 20, 0, 0.8); border: 2px solid #0f0; padding: 15px; color: #fff; font-size: 13px; line-height: 1.6; display: none; box-shadow: 0 0 15px rgba(0, 255, 0, 0.2); }
+.key { display: inline-block; background: #333; padding: 2px 6px; border-radius: 3px; border: 1px solid #555; color: #fff; font-weight: bold; font-size: 12px; }
+
+#gameover { top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.9); display: none; flex-direction: column; justify-content: center; align-items: center; color: #f00; }
+#go-reason { font-size: 32px; margin-bottom: 20px; text-shadow: 0 0 10px #f00; }
+#restart-btn { padding: 15px 40px; font-size: 20px; background: #300; color: #fff; border: 2px solid #f00; cursor: pointer; font-family: inherit; }
+#restart-btn:hover { background: #f00; color: #000; }
+
+#role-status, #squad-status, #scp079-status, #light-status, #power-status { font-size: 14px; margin-bottom: 5px; font-weight: bold; }
+.hint-box { background: rgba(0,0,0,0.8); border: 1px solid #fff; padding: 10px 20px; border-radius: 5px; font-weight: bold; display: none; }
+#recruit-hint { bottom: 140px; left: 50%; transform: translateX(-50%); color: #0f0; border-color: #0f0; }
+#interaction-hint { bottom: 140px; left: 50%; transform: translateX(-50%); color: #f00; border-color: #f00; }
+#debug-overlay { top: 10px; right: 10px; color: red; font-size: 12px; background: rgba(0,0,0,0.8); padding: 5px; display: none; z-index: 999; }
+</style>
+</head>
+<body>
+
+<div id="char-select">
+<h1>SCP: 设施突围</h1>
+<p>选择你的身份开始生存</p>
+<div class="char-container">
+<div class="char-card d-class" onclick="startGame('player')">
+<div class="char-icon" style="color:#ff8800">👤</div>
+<div class="char-title">D级人员</div>
+<div class="char-desc">你是消耗品。利用混乱生存。<br>• 武器：冲锋枪<br>• 能力：召唤混沌分裂者<br>• 特殊：征用暴动 D 级</div>
+<div class="char-stats"><div class="stat-row"><span>生命</span><div class="bar"><div class="bar-fill" style="width:80%"></div></div></div><div class="stat-row"><span>速度</span><div class="bar"><div class="bar-fill" style="width:90%"></div></div></div></div>
+</div>
+<div class="char-card security" onclick="startGame('security')">
+<div class="char-icon" style="color:#0044cc">🛡️</div>
+<div class="char-title">设施安保</div>
+<div class="char-desc">恢复控制。<br>• 武器：霰弹枪<br>• 能力：呼叫主管小队<br>• 特殊：操作电闸无警报</div>
+<div class="char-stats"><div class="stat-row"><span>生命</span><div class="bar"><div class="bar-fill" style="width:100%"></div></div></div><div class="stat-row"><span>火力</span><div class="bar"><div class="bar-fill" style="width:100%"></div></div></div></div>
+</div>
+</div>
+</div>
+
+<div id="ui">
+<div class="stat-box"><div class="stat-label">HP <span id="hp-val" class="stat-val">100%</span></div><div id="hp-bar"><div id="hp-fill"></div></div></div>
+<div class="stat-box"><div class="stat-label">PS <span id="sta-val" class="stat-val">100%</span></div><div id="stamina-bar"><div id="stamina-fill"></div></div></div>
+<div class="stat-box"><div class="stat-label">Blink suppression <span id="blink-val" class="stat-val">0%</span></div><div id="blink-bar"><div id="blink-fill"></div></div></div>
+<div class="stat-box" style="border-color: #fff; color: #fff;">
+<div class="stat-label">killed number: <span id="kill-val" class="stat-val">0</span></div>
+<div id="role-status">Player:None</div>
+<div id="squad-status">Squad:None</div>
+<div id="scp079-status">SCP-079: 离线</div>
+<div id="light-status" style="color:#0f0">Lighting system:Normal</div>
+<div id="power-status" style="color:#0f0">Power system:Normal</div>
+</div>
+</div>
+
+<div id="broadcast-banner"></div>
+<div id="chat-log"></div>
+<div id="controls"></div>
+<div id="recruit-hint" class="hint-box">按 G 征用该 D 级人员</div>
+<div id="interaction-hint" class="hint-box">按 L 拔掉 SCP-079 网线</div>
+<div id="debug-overlay"></div>
+
+<div id="gameover">
+<div id="go-reason">你已被击杀</div>
+<button id="restart-btn" onclick="location.reload()">重新开始</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+// --- 核心配置 ---
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+const GAME = {
+    width: 4000, height: 3000,
+    entities: [], particles: [], bullets: [], walls: [], rooms: [], switches: [],
+    player: null,
+    camera: { x: 0, y: 0 },
+    kills: 0, lightsOn: true, over: false,
+    chaosActive: false,
+    playerRole: '',
+    recruitedCount: 0,
+    directorSquadAlive: false,
+    directorSquadCooldown: 0,
+    scp079Active: false,
+    scp079Entity: null,
+    loopRunning: false,
+    mtfWave: 0
+};
+const INPUT = { keys: {}, mouse: { x: 0, y: 0, down: false } };
+const Assets = {};
+
+// --- 输入与资源 ---
+function initInput() {
+    window.addEventListener('keydown', e => {
+        INPUT.keys[e.code] = true;
+        if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+        if (GAME.over) return;
+        if (e.code === 'KeyG') tryRecruit();
+        if (e.code === 'KeyL') tryUnplug079();
+        if (e.code === 'KeyR') toggleSprint();
+        if (e.code === 'KeyF') tryHeal();
+        if (e.code === 'Space') trySpecialAbility();
+        if (e.code === 'KeyE') tryInteract();
+    });
+    window.addEventListener('keyup', e => INPUT.keys[e.code] = false);
+    window.addEventListener('mousemove', e => { INPUT.mouse.x = e.clientX; INPUT.mouse.y = e.clientY; });
+    window.addEventListener('mousedown', () => INPUT.mouse.down = true);
+    window.addEventListener('mouseup', () => INPUT.mouse.down = false);
+    window.addEventListener('resize', resize);
+}
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+function createImage(w, h, fn) {
+    const c = document.createElement('canvas'); c.width=w; c.height=h;
+    try { fn(c.getContext('2d'), w, h); } catch(e) { c.getContext('2d').fillStyle='#f0f'; c.getContext('2d').fillRect(0,0,w,h); }
+    return c;
+}
+function initAssets() {
+    Assets.player = createImage(40, 40, (c,w,h) => { c.fillStyle='#ff8800'; c.beginPath(); c.arc(w/2,h/2,14,0,Math.PI*2); c.fill(); c.strokeStyle='#cc6600'; c.lineWidth=2; c.stroke(); c.fillStyle='#333'; c.beginPath(); c.arc(w/2,h/2-5,8,0,Math.PI*2); c.fill(); c.fillStyle='#fff'; c.fillRect(w/2-6,h/2+4,12,8); c.fillStyle='#000'; c.font='10px Arial'; c.fillText('D',w/2-2,h/2+11); c.fillStyle='#222'; c.fillRect(10,-6,30,12); c.fillStyle='#444'; c.fillRect(35,-4,5,8); });
+    Assets.securityPlayer = createImage(40, 40, (c,w,h) => { c.fillStyle='#003366'; c.beginPath(); c.arc(w/2,h/2,15,0,Math.PI*2); c.fill(); c.strokeStyle='#002244'; c.lineWidth=2; c.stroke(); c.fillStyle='#111'; c.fillRect(w/2-10,h/2-12,20,14); c.fillStyle='#fff'; c.beginPath(); c.arc(w/2,h/2-8,3,0,Math.PI*2); c.fill(); c.fillStyle='#111'; c.fillRect(10,-5,25,10); c.fillStyle='#333'; c.fillRect(30,-6,5,12); });
+    Assets.securityNPC = createImage(40, 40, (c,w,h) => { c.fillStyle='#003366'; c.beginPath(); c.arc(w/2,h/2,15,0,Math.PI*2); c.fill(); c.strokeStyle='#002244'; c.lineWidth=2; c.stroke(); c.fillStyle='#111'; c.fillRect(w/2-10,h/2-12,20,14); c.fillStyle='#fff'; c.beginPath(); c.arc(w/2,h/2-8,3,0,Math.PI*2); c.fill(); c.fillStyle='#333'; c.fillRect(10,-4,18,8); });
+    Assets.directorSquad = createImage(40, 40, (c,w,h) => { c.fillStyle='#002244'; c.beginPath(); c.arc(w/2,h/2,15,0,Math.PI*2); c.fill(); c.strokeStyle='#ffd700'; c.lineWidth=2; c.stroke(); c.fillStyle='#111'; c.fillRect(w/2-10,h/2-12,20,14); c.fillStyle='#fff'; c.beginPath(); c.arc(w/2,h/2-8,3,0,Math.PI*2); c.fill(); c.fillStyle='#ffd700'; c.fillRect(w/2-8,h/2+2,16,4); c.fillStyle='#111'; c.fillRect(10,-5,25,10); });
+    Assets.chaos = createImage(40, 40, (c,w,h) => { c.fillStyle='#4a6b36'; c.beginPath(); c.arc(w/2,h/2,15,0,Math.PI*2); c.fill(); c.strokeStyle='#2e4420'; c.lineWidth=2; c.stroke(); c.fillStyle='#111'; c.fillRect(w/2-11,h/2-13,22,16); c.fillStyle='#0f0'; c.shadowBlur=5; c.shadowColor='#0f0'; c.fillRect(w/2+2,h/2-9,7,5); c.shadowBlur=0; c.fillStyle='#111'; c.fillRect(12,-5,28,10); });
+    Assets.riotD = createImage(40, 40, (c,w,h) => { c.fillStyle='#ff6600'; c.beginPath(); c.arc(w/2,h/2,14,0,Math.PI*2); c.fill(); c.strokeStyle='#cc4400'; c.lineWidth=2; c.stroke(); c.fillStyle='#fcc'; c.beginPath(); c.arc(w/2,h/2-6,9,0,Math.PI*2); c.fill(); c.fillStyle='#f00'; c.shadowBlur=4; c.shadowColor='#f00'; c.beginPath(); c.arc(w/2-3,h/2-7,2,0,Math.PI*2); c.fill(); c.beginPath(); c.arc(w/2+3,h/2-7,2,0,Math.PI*2); c.fill(); c.shadowBlur=0; c.fillStyle='#000'; c.beginPath(); c.arc(w/2,h/2-2,4,0,Math.PI*2); c.fill(); c.fillStyle='#ff6600'; c.fillRect(10,-5,25,10); });
+    Assets.recruitedD = createImage(40, 40, (c,w,h) => { c.fillStyle='#ff8800'; c.beginPath(); c.arc(w/2,h/2,14,0,Math.PI*2); c.fill(); c.strokeStyle='#0f0'; c.lineWidth=2; c.stroke(); c.fillStyle='#fcc'; c.beginPath(); c.arc(w/2,h/2-6,9,0,Math.PI*2); c.fill(); c.fillStyle='#000'; c.beginPath(); c.arc(w/2-3,h/2-7,2,0,Math.PI*2); c.fill(); c.beginPath(); c.arc(w/2+3,h/2-7,2,0,Math.PI*2); c.fill(); c.fillStyle='#0f0'; c.fillRect(w/2-8,h/2+4,16,4); c.fillStyle='#222'; c.fillRect(10,-6,30,12); c.fillStyle='#444'; c.fillRect(35,-4,5,8); });
+    Assets.mtfNine = createImage(40, 40, (c,w,h) => { c.fillStyle='#0044cc'; c.beginPath(); c.arc(w/2,h/2,15,0,Math.PI*2); c.fill(); c.strokeStyle='#002288'; c.lineWidth=2; c.stroke(); c.fillStyle='#111'; c.fillRect(w/2-12,h/2-14,24,18); c.fillStyle='#fff'; c.beginPath(); c.moveTo(w/2,h/2-6); c.lineTo(w/2+6,h/2+6); c.lineTo(w/2-6,h/2+6); c.fill(); c.fillStyle='#111'; c.fillRect(12,-5,28,10); });
+    Assets.mtfNuke = createImage(44, 44, (c,w,h) => { c.fillStyle='#cc2200'; c.beginPath(); c.arc(w/2,h/2,17,0,Math.PI*2); c.fill(); c.strokeStyle='#881100'; c.lineWidth=3; c.stroke(); c.fillStyle='#000'; c.fillRect(w/2-13,h/2-15,26,20); c.strokeStyle='#fff'; c.lineWidth=2; c.strokeRect(w/2-9,h/2-9,18,18); c.fillStyle='#111'; c.fillRect(14,-6,32,12); });
+    Assets.mtfHand = createImage(40, 40, (c,w,h) => { c.fillStyle='#050505'; c.beginPath(); c.arc(w/2,h/2,15,0,Math.PI*2); c.fill(); c.strokeStyle='#333'; c.lineWidth=2; c.stroke(); c.fillStyle='#200'; c.fillRect(w/2-11,h/2-13,22,16); c.fillStyle='#f00'; c.shadowBlur=8; c.shadowColor='#f00'; c.beginPath(); c.arc(w/2,h/2-6,5,0,Math.PI*2); c.fill(); c.shadowBlur=0; c.fillStyle='#111'; c.fillRect(12,-5,28,10); });
+    Assets.scp173 = createImage(44, 44, (c,w,h) => { c.fillStyle='#888'; c.beginPath(); c.arc(w/2,h/2,16,0,Math.PI*2); c.fill(); c.strokeStyle='#666'; c.lineWidth=2; c.stroke(); c.fillStyle='#f00'; c.beginPath(); c.arc(w/2-8,h/2-5,3,0,Math.PI*2); c.fill(); c.fillStyle='#ff0'; c.beginPath(); c.arc(w/2+8,h/2-5,3,0,Math.PI*2); c.fill(); c.fillStyle='#00f'; c.beginPath(); c.arc(w/2,h/2+8,4,0,Math.PI*2); c.fill(); c.fillStyle='#000'; c.beginPath(); c.arc(w/2-6,h/2-4,2,0,Math.PI*2); c.fill(); c.beginPath(); c.arc(w/2+6,h/2-4,2,0,Math.PI*2); c.fill(); });
+    Assets.scp079 = createImage(50, 50, (c,w,h) => { c.fillStyle='#ddd'; c.fillRect(5,5,40,35); c.fillStyle='#000'; c.fillRect(8,8,34,25); c.fillStyle='#0f0'; c.shadowBlur=10; c.shadowColor='#0f0'; c.font='bold 16px Courier'; c.fillText(':)',12,28); c.shadowBlur=0; c.fillStyle='#555'; c.fillRect(15,38,20,8); c.fillStyle='#333'; c.fillRect(0,46,50,4); });
+    Assets.scp079Unplugged = createImage(50, 50, (c,w,h) => { c.fillStyle='#ddd'; c.fillRect(5,5,40,35); c.fillStyle='#111'; c.fillRect(8,8,34,25); c.fillStyle='#555'; c.fillRect(15,38,20,8); c.fillStyle='#333'; c.fillRect(0,46,50,4); c.strokeStyle='#f00'; c.lineWidth=2; c.beginPath(); c.moveTo(40,20); c.lineTo(55,10); c.stroke(); });
+    Assets.scpBase = createImage(44, 44, (c,w,h) => { c.fillStyle='#aa00aa'; c.beginPath(); c.arc(w/2,h/2,16,0,Math.PI*2); c.fill(); c.strokeStyle='#660066'; c.lineWidth=2; c.stroke(); c.fillStyle='#ff00ff'; c.shadowBlur=10; c.shadowColor='#ff00ff'; c.beginPath(); c.arc(w/2-6,h/2-4,4,0,Math.PI*2); c.fill(); c.beginPath(); c.arc(w/2+6,h/2-4,4,0,Math.PI*2); c.fill(); c.shadowBlur=0; c.strokeStyle='#500050'; c.lineWidth=3; c.beginPath(); c.moveTo(w/2,h/2+5); c.lineTo(w/2,h/2+15); c.stroke(); c.fillStyle='#fff'; c.beginPath(); c.moveTo(10,5); c.lineTo(20,15); c.lineTo(10,25); c.fill(); c.beginPath(); c.moveTo(34,5); c.lineTo(24,15); c.lineTo(34,25); c.fill(); });
+    Assets.turret = createImage(30, 30, (c,w,h) => { c.fillStyle='#444'; c.beginPath(); c.arc(w/2,h/2,12,0,Math.PI*2); c.fill(); c.fillStyle='#222'; c.fillRect(w/2-4,h/2-4,8,8); c.fillStyle='#f00'; c.shadowBlur=5; c.shadowColor='#f00'; c.beginPath(); c.arc(w/2,h/2,4,0,Math.PI*2); c.fill(); c.shadowBlur=0; c.strokeStyle='#666'; c.lineWidth=2; c.beginPath(); c.moveTo(w/2,h/2); c.lineTo(w/2+15,h/2); c.stroke(); });
+    Assets.wall = createImage(64, 64, (c,w,h) => { c.fillStyle='#666'; c.fillRect(0,0,w,h); c.fillStyle='#777'; for(let i=0;i<15;i++) c.fillRect(Math.random()*w,Math.random()*h,Math.random()*10+2,Math.random()*2+1); c.strokeStyle='#444'; c.lineWidth=2; c.strokeRect(0,0,w,h); });
+    Assets.switchOn = createImage(30, 30, (c,w,h) => { c.fillStyle='#ddd'; c.fillRect(2,2,26,26); c.fillStyle='#0f0'; c.shadowBlur=15; c.shadowColor='#0f0'; c.beginPath(); c.arc(15,15,9,0,Math.PI*2); c.fill(); c.shadowBlur=0; });
+    Assets.switchOff = createImage(30, 30, (c,w,h) => { c.fillStyle='#ddd'; c.fillRect(2,2,26,26); c.fillStyle='#500'; c.shadowBlur=5; c.shadowColor='#500'; c.beginPath(); c.arc(15,15,9,0,Math.PI*2); c.fill(); c.shadowBlur=0; });
+}
+
+// --- 工具函数 ---
+const dist = (x1,y1,x2,y2) => Math.hypot(x2-x1, y2-y1);
+const rand = (min, max) => Math.random() * (max - min) + min;
+function addLog(text, type='info') {
+    const logBox = document.getElementById('chat-log');
+    if(!logBox) return;
+    const div = document.createElement('div');
+    div.className = `log-entry log-${type}`;
+    const now = new Date();
+    div.innerText = `[${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}] ${text}`;
+    logBox.appendChild(div);
+    logBox.scrollTop = logBox.scrollHeight;
+    if (logBox.children.length > 25) logBox.removeChild(logBox.firstChild);
+}
+function showBroadcastBanner(text, isHacked=false) {
+    const el = document.getElementById('broadcast-banner');
+    if(!el) return;
+    el.innerText = text;
+    el.className = isHacked ? 'broadcast-hacked' : 'broadcast-normal';
+    el.style.display = 'block';
+    setTimeout(() => el.style.display = 'none', 3000);
+}
+function gameOver(reason) {
+    GAME.over = true;
+    document.getElementById('go-reason').innerText = reason;
+    document.getElementById('gameover').style.display = 'flex';
+}
+
+// --- 实体类 ---
+class Entity {
+    constructor(x, y, type) {
+        this.x = Number(x)||0; this.y = Number(y)||0; this.type = type;
+        this.radius = 18; this.angle = 0; this.hp = 100; this.maxHp = 100; this.speed = 3;
+        this.team = 'neutral'; this.dead = false; this.fireRate = 400; this.lastShot = 0;
+        this.image = null; this.glowColor = null; this.isMelee = false;
+        this.investigateTarget = null; this.investigateTimer = 0; this.isTurret = false;
+        this.patrolTarget = null; this.squadLeader = null; this.squadOffset = {x:0,y:0};
+        this.blinkTimer = 0; this.blinkInterval = rand(150,300); this.isBlinking = false;
+        this.blinkCooldown = 0; this.forceOpenEye = false;
+        this.setupType();
+    }
+    setupType() {
+        switch(this.type) {
+            case 'player': this.image=Assets.player; this.team='player'; this.name="D-9527"; this.glowColor='rgba(0,255,0,0.5)'; this.fireRate=80; break;
+            case 'security-player': this.image=Assets.securityPlayer; this.team='security'; this.name="安保队长"; this.glowColor='rgba(0,100,255,0.5)'; this.fireRate=600; this.hp=120; this.maxHp=120; break;
+            case 'security': this.image=Assets.securityNPC; this.team='security'; this.hp=60; this.name="安保"; this.fireRate=400; this.speed=2.8; this.glowColor='rgba(0,100,255,0.3)'; break;
+            case 'director': this.image=Assets.directorSquad; this.team='security'; this.hp=110; this.name="主管护卫"; this.speed=3.2; this.fireRate=300; this.glowColor='rgba(0,100,255,0.5)'; break;
+            case 'chaos': this.image=Assets.chaos; this.team='chaos'; this.hp=90; this.name="CSF"; this.fireRate=150; this.glowColor='rgba(255,165,0,0.5)'; break;
+            case 'riot-d': this.image=Assets.riotD; this.team='riot'; this.hp=40; this.name="暴动 D 级"; this.speed=4.2; this.glowColor='rgba(255,100,0,0.5)'; this.isMelee=true; this.fireRate=400; break;
+            case 'recruited-d': this.image=Assets.recruitedD; this.team='player'; this.hp=50; this.name="征用 D 级"; this.speed=3.8; this.glowColor='rgba(0,255,0,0.5)'; this.fireRate=150; break;
+            case 'mtf-nine': this.image=Assets.mtfNine; this.team='mtf'; this.hp=140; this.name="九尾狐"; this.speed=3.4; this.fireRate=120; this.glowColor='rgba(0,100,255,0.5)'; break;
+            case 'mtf-nuke': this.image=Assets.mtfNuke; this.team='mtf'; this.hp=220; this.name="落锤"; this.speed=2.8; this.radius=20; this.fireRate=150; this.glowColor='rgba(255,50,50,0.5)'; break;
+            case 'mtf-hand': this.image=Assets.mtfHand; this.team='mtf'; this.hp=300; this.name="红右手"; this.speed=4.0; this.fireRate=100; this.glowColor='rgba(255,0,0,0.6)'; break;
+            case 'scp-173': this.image=Assets.scp173; this.team='scp'; this.hp=999999999; this.maxHp=999999999; this.name="SCP-173"; this.speed=0; this.glowColor='rgba(100,100,100,0.5)'; this.isMelee=true; this.fireRate=1000; this.radius=20; break;
+            case 'scp-079': this.image=Assets.scp079; this.team='scp'; this.hp=100; this.name="SCP-079"; this.speed=0; this.glowColor='rgba(0,255,0,0.6)'; this.radius=25; this.isStatic=true; break;
+            case 'scp': this.image=Assets.scpBase; this.team='scp'; this.hp=80; this.speed=rand(3.5,5.0); this.name="SCP-"+Math.floor(rand(100,9999)); this.glowColor='rgba(200,0,200,0.5)'; this.isMelee=true; this.fireRate=600; break;
+            case 'turret': this.image=Assets.turret; this.team='security'; this.hp=50; this.name="哨戒炮"; this.fireRate=150; this.speed=0; this.isTurret=true; this.radius=15; this.glowColor='rgba(255,0,0,0.3)'; break;
+        }
+    }
+    update() {
+        if(this.dead) return;
+        // 坐标合法性检查
+        if(!isFinite(this.x)||!isFinite(this.y)) { this.x=GAME.width/2; this.y=GAME.height/2; }
+        
+        if(!this.isStatic && !this.isTurret) {
+            // 边界限制
+            this.x = Math.max(this.radius, Math.min(GAME.width-this.radius, this.x));
+            this.y = Math.max(this.radius, Math.min(GAME.height-this.radius, this.y));
+            
+            // 墙壁碰撞
+            for(let w of GAME.walls) {
+                let cx = Math.max(w.x, Math.min(this.x, w.x+w.w));
+                let cy = Math.max(w.y, Math.min(this.y, w.y+w.h));
+                let dx = this.x-cx, dy = this.y-cy, dSq = dx*dx+dy*dy;
+                if(dSq < this.radius*this.radius) {
+                    let d = Math.sqrt(dSq)||1, overlap = this.radius-d;
+                    this.x += (dx/d)*overlap; this.y += (dy/d)*overlap;
+                }
+            }
+        }
+        if(['player','security-player','security','director','chaos','riot','recruited-d','mtf-nine','mtf-nuke','mtf-hand'].includes(this.type)) this.handleBlink();
+        if(this.type==='player'||this.type==='security-player') this.updatePlayer();
+        else if(this.type==='turret') this.aiTurret();
+        else if(this.type==='scp-173') this.aiSCP173();
+        else if(this.type==='scp-079') {}
+        else if(this.team==='chaos') this.aiChaosFollow();
+        else if(this.team==='riot') this.aiRiotD();
+        else if(this.type==='recruited-d') this.aiRecruitedD();
+        else if(this.type==='director') this.aiDirectorSquad();
+        else if(this.team==='security') this.aiSecurity();
+        else if(this.team==='mtf') this.aiMTF();
+        else if(this.team==='scp') this.aiMeleeMonster();
+    }
+    handleBlink() {
+        if(this.blinkCooldown>0){this.blinkCooldown--;return;}
+        if(this.type==='player'||this.type==='security-player') this.forceOpenEye = (INPUT.mouse.down||INPUT.keys['Space']);
+        else this.forceOpenEye = false;
+        if(!this.forceOpenEye) {
+            this.blinkTimer++;
+            if(this.blinkTimer>=this.blinkInterval) {
+                this.isBlinking=true; this.blinkTimer=0;
+                setTimeout(()=>{this.isBlinking=false;this.blinkCooldown=this.blinkInterval;this.blinkInterval=rand(150,300);}, this.blinkDuration*16);
+            }
+        } else {
+            this.blinkTimer+=2;
+            if(this.blinkTimer>=this.blinkInterval*1.5) {
+                this.isBlinking=true; this.blinkTimer=0;
+                setTimeout(()=>{this.isBlinking=false;this.blinkCooldown=this.blinkInterval;this.blinkInterval=rand(150,300);}, this.blinkDuration*16);
+            }
+        }
+        if(this.type==='player'||this.type==='security-player') {
+            let pct = Math.min(100, (this.blinkTimer/this.blinkInterval)*100);
+            const bv = document.getElementById('blink-val'), bf = document.getElementById('blink-fill');
+            if(bv&&bf) { bv.innerText=Math.floor(pct)+'%'; bf.style.width=pct+'%'; bf.style.background=this.isBlinking?'#f00':(this.forceOpenEye?'#ff0':'#0ff'); }
+        }
+    }
+    updatePlayer() {
+        let spd = this.speed;
+        if(this.isSprinting && this.stamina>0) spd*=1.9;
+        else if(this.stamina<100) this.stamina+=0.3;
+        let dx=0, dy=0;
+        if(INPUT.keys['KeyW']) dy=-1; if(INPUT.keys['KeyS']) dy=1; if(INPUT.keys['KeyA']) dx=-1; if(INPUT.keys['KeyD']) dx=1;
+        if(dx||dy) { let len=Math.hypot(dx,dy); this.x+=(dx/len)*spd; this.y+=(dy/len)*spd; }
+        
+        // 计算角度
+        const sx=this.x-GAME.camera.x, sy=this.y-GAME.camera.y;
+        this.angle = Math.atan2(INPUT.mouse.y-sy, INPUT.mouse.x-sx);
+        
+        if(INPUT.mouse.down) this.shoot(INPUT.mouse.x+GAME.camera.x, INPUT.mouse.y+GAME.camera.y);
+        
+        const hpVal=document.getElementById('hp-val'), hpFill=document.getElementById('hp-fill');
+        const staVal=document.getElementById('sta-val'), staFill=document.getElementById('stamina-fill');
+        const squadStatus=document.getElementById('squad-status');
+        if(hpVal) hpVal.innerText=Math.ceil(this.hp)+'%'; if(hpFill) hpFill.style.width=this.hp+'%';
+        if(staVal) staVal.innerText=Math.ceil(this.stamina)+'%'; if(staFill) staFill.style.width=this.stamina+'%';
+        if(squadStatus) {
+            if(GAME.playerRole==='player') squadStatus.innerText=`Temporary squad:${GAME.recruitedCount}/3`;
+            else {
+                let st = GAME.directorSquadAlive?"squad operating":(GAME.directorSquadCooldown>0?"Colling...":"On standby");
+                squadStatus.innerText=`Manager squad:${st}`;
+                squadStatus.style.color = GAME.directorSquadAlive?"#0f0":(GAME.directorSquadCooldown>0?"#fa0":"#0044cc");
+            }
+        }
+    }
+    aiSCP173() {
+        let humans=['player','security-player','security','director','chaos','riot','recruited-d','mtf-nine','mtf-nuke','mtf-hand'];
+        let nearest=null, minDist=Infinity;
+        for(let e of GAME.entities) { if(e.dead||!humans.includes(e.type)) continue; let d=dist(this.x,this.y,e.x,e.y); if(d<minDist){minDist=d;nearest=e;} }
+        if(!nearest) return;
+        if(nearest.isBlinking) {
+            if(dist(this.x,this.y,nearest.x,nearest.y)<15) { nearest.takeDamage(9999); addLog(`${nearest.name} killed by SCP-173.`, "log-danger"); }
+            else { let a=Math.atan2(nearest.y-this.y,nearest.x-this.x); this.x+=Math.cos(a)*(GAME.lightsOn?15:25); this.y+=Math.sin(a)*(GAME.lightsOn?15:25); this.angle=a; }
+        }
+    }
+    aiDirectorSquad() {
+        if(GAME.player&&!GAME.player.dead) {
+            let tx=GAME.player.x+this.squadOffset.x, ty=GAME.player.y+this.squadOffset.y;
+            if(dist(this.x,this.y,tx,ty)>100) { let a=Math.atan2(ty-this.y,tx-this.x); this.x+=Math.cos(a)*this.speed; this.y+=Math.sin(a)*this.speed; this.angle=a; }
+            let enemies=['scp','chaos','riot','scp-173']; if(GAME.playerRole==='player') enemies.push('player');
+            let t=this.findNearest(enemies,450);
+            if(t) { this.angle=Math.atan2(t.y-this.y,t.x-this.x); if(dist(this.x,this.y,t.x,t.y)<400) this.shoot(t.x,t.y); }
+        }
+    }
+    aiRecruitedD() {
+        if(!GAME.player||GAME.player.dead) { if(Math.random()<0.02)this.angle+=rand(-1,1); this.x+=Math.cos(this.angle)*0.5; this.y+=Math.sin(this.angle)*0.5; return; }
+        let d=dist(this.x,this.y,GAME.player.x,GAME.player.y), ideal=100;
+        if(d>ideal+20) { let a=Math.atan2(GAME.player.y-this.y,GAME.player.x-this.x); this.x+=Math.cos(a)*this.speed; this.y+=Math.sin(a)*this.speed; this.angle=a; }
+        else if(d<ideal-20) { let a=Math.atan2(GAME.player.y-this.y,GAME.player.x-this.x); this.x-=Math.cos(a)*this.speed; this.y-=Math.sin(a)*this.speed; }
+        let t=this.findNearest(['security','mtf','scp','scp-173'],300);
+        if(t) { this.angle=Math.atan2(t.y-this.y,t.x-this.x); if(dist(this.x,this.y,t.x,t.y)<250) this.shoot(t.x,t.y); }
+    }
+    aiRiotD() {
+        let targets=['security','mtf']; if(GAME.playerRole==='security') targets.push('player');
+        let t=this.findNearest(targets,500);
+        if(GAME.playerRole==='security'&&Math.random()<0.005) { for(let s of GAME.switches) if(GAME.lightsOn&&dist(this.x,this.y,s.x,s.y)<60){toggleLights(s,true);addLog("敌对人员拉闸!", "log-danger");break;} }
+        if(t) { this.angle=Math.atan2(t.y-this.y,t.x-this.x); let d=dist(this.x,this.y,t.x,t.y); if(d>this.radius+t.radius+5){this.x+=Math.cos(this.angle)*this.speed;this.y+=Math.sin(this.angle)*this.speed;} else this.shoot(t.x,t.y); }
+        else { if(Math.random()<0.05)this.angle+=rand(-1,1); this.x+=Math.cos(this.angle)*this.speed*0.5; this.y+=Math.sin(this.angle)*this.speed*0.5; }
+    }
+    aiTurret() {
+        let enemies=['scp','chaos','mtf','riot','scp-173']; if(GAME.playerRole==='player'&&!GAME.chaosActive) enemies=['scp','mtf','riot','scp-173'];
+        let t=this.findNearest(enemies,400); if(t) { this.angle=Math.atan2(t.y-this.y,t.x-this.x); this.shoot(t.x,t.y); }
+    }
+    aiChaosFollow() {
+        if(!GAME.player||GAME.player.dead) { this.aiShooter(['scp','mtf','security','riot','director','scp-173']); return; }
+        if(GAME.playerRole==='security') { this.aiShooter(['player','security','mtf','scp','riot','director','scp-173']); return; }
+        let dP=dist(this.x,this.y,GAME.player.x,GAME.player.y), threat=this.findNearest(['scp','mtf','security','riot','director','scp-173'],400);
+        if(threat&&dP<300) { this.angle=Math.atan2(threat.y-this.y,threat.x-this.x); let d=dist(this.x,this.y,threat.x,threat.y); if(d>150){this.x+=Math.cos(this.angle)*this.speed;this.y+=Math.sin(this.angle)*this.speed;} else if(d<80){this.x-=Math.cos(this.angle)*this.speed;this.y-=Math.sin(this.angle)*this.speed;} this.shoot(threat.x,threat.y); }
+        else { this.angle=Math.atan2(GAME.player.y-this.y,GAME.player.x-this.x); if(dP>130){this.x+=Math.cos(this.angle)*this.speed*1.1;this.y+=Math.sin(this.angle)*this.speed*1.1;} else if(dP<110){this.x-=Math.cos(this.angle)*this.speed;this.y-=Math.sin(this.angle)*this.speed;} if(!threat)this.angle=Math.atan2(GAME.player.y-this.y,GAME.player.x-this.x); }
+    }
+    aiSecurity() {
+        if(this.investigateTarget) {
+            let d=dist(this.x,this.y,this.investigateTarget.x,this.investigateTarget.y);
+            this.angle=Math.atan2(this.investigateTarget.y-this.y,this.investigateTarget.x-this.x);
+            if(d>40) { this.x+=Math.cos(this.angle)*this.speed*1.2; this.y+=Math.sin(this.angle)*this.speed*1.2; }
+            else { this.investigateTimer++; if(this.investigateTimer>180){if(!this.findNearest(['scp','chaos','player','riot','scp-173'],300))this.investigateTarget=null; this.investigateTimer=0;} return; }
+        }
+        let enemies=['scp','chaos','riot','scp-173']; if(GAME.playerRole==='player') enemies.push('player');
+        let t=this.findNearest(enemies,500);
+        if(t) { this.investigateTarget=null; this.investigateTimer=0; this.aiShooterLogic(t); return; }
+        if(!this.investigateTarget) { if(Math.random()<0.01)this.angle+=rand(-1,1); this.x+=Math.cos(this.angle)*0.5; this.y+=Math.sin(this.angle)*0.5; }
+    }
+    aiMTF() {
+        let enemies=['scp','chaos','riot','scp-173']; if(GAME.playerRole==='player') enemies.push('player');
+        let t=this.findNearest(enemies,600);
+        if(t) { this.aiShooterLogic(t); this.moveTimer=0; }
+        else {
+            this.moveTimer=(this.moveTimer||0)+1;
+            if(this.squadLeader&&this.squadLeader!==this&&!this.squadLeader.dead) {
+                let tx=this.squadLeader.x+this.squadOffset.x, ty=this.squadLeader.y+this.squadOffset.y;
+                if(dist(this.x,this.y,tx,ty)>80) { let a=Math.atan2(ty-this.y,tx-this.x); this.x+=Math.cos(a)*this.speed*0.9; this.y+=Math.sin(a)*this.speed*0.9; this.angle=a; }
+                else if(this.moveTimer%60===0) this.angle+=rand(-0.5,0.5);
+            } else {
+                if(this.moveTimer%120===0||!this.patrolTarget||dist(this.x,this.y,this.patrolTarget.x,this.patrolTarget.y)<50) {
+                    let ra=Math.random()*Math.PI*2;
+                    this.patrolTarget={x:Math.max(100,Math.min(GAME.width-100,this.x+Math.cos(ra)*400)), y:Math.max(100,Math.min(GAME.height-100,this.y+Math.sin(ra)*400))};
+                }
+                let a=Math.atan2(this.patrolTarget.y-this.y,this.patrolTarget.x-this.x);
+                this.x+=Math.cos(a)*this.speed*0.7; this.y+=Math.sin(a)*this.speed*0.7;
+                let ad=a-this.angle; while(ad<=-Math.PI)ad+=Math.PI*2; while(ad>Math.PI)ad-=Math.PI*2; this.angle+=ad*0.1;
+            }
+        }
+    }
+    aiShooterLogic(t) {
+        this.angle=Math.atan2(t.y-this.y,t.x-this.x);
+        let d=dist(this.x,this.y,t.x,t.y), vision=GAME.lightsOn?700:350;
+        if(d<vision) { let ideal=250; if(d>ideal+20){this.x+=Math.cos(this.angle)*this.speed;this.y+=Math.sin(this.angle)*this.speed;} else if(d<ideal-20){this.x-=Math.cos(this.angle)*this.speed;this.y-=Math.sin(this.angle)*this.speed;} if(d<vision*0.8) this.shoot(t.x,t.y); }
+    }
+    aiShooter(list) { let t=this.findNearest(list); if(t) this.aiShooterLogic(t); else if(!GAME.player.dead) { let a=Math.atan2(GAME.player.y-this.y,GAME.player.x-this.x); this.x+=Math.cos(a)*this.speed*0.6; this.y+=Math.sin(a)*this.speed*0.6; this.angle=a; } }
+    aiMeleeMonster() {
+        let range=GAME.lightsOn?450:250, t=this.findNearest(['player','chaos','mtf','security','riot','director'],range);
+        if(t) { this.angle=Math.atan2(t.y-this.y,t.x-this.x); let d=dist(this.x,this.y,t.x,t.y); let sp=GAME.lightsOn?this.speed:this.speed*0.9; if(d>this.radius+t.radius+5){this.x+=Math.cos(this.angle)*sp;this.y+=Math.sin(this.angle)*sp;} else this.shoot(t.x,t.y); }
+        else { if(Math.random()<0.02)this.angle+=rand(-1,1); this.x+=Math.cos(this.angle)*this.speed*0.3; this.y+=Math.sin(this.angle)*this.speed*0.3; }
+    }
+    findNearest(teams, maxDist=Infinity) { 
+    let n=null, m=maxDist; 
+    for(let e of GAME.entities) { 
+        if(e.dead||e===this) continue; 
+        
+        if(e.type === 'scp-079' && !GAME.scp079Active) continue; 
+
+        if(teams.includes(e.team)||teams.includes(e.type)) { 
+                let d=dist(this.x,this.y,e.x,e.y); 
+                if(d<m){m=d;n=e;} 
+            } 
+        } 
+        return n; 
+    }
+    shoot(tx, ty) {
+        let now=Date.now(); if(now-this.lastShot<this.fireRate) return; this.lastShot=now;
+        if(this.isMelee) {
+            if(this.type==='scp-173') return;
+            GAME.particles.push({x:this.x+Math.cos(this.angle)*20, y:this.y+Math.sin(this.angle)*20, vx:Math.cos(this.angle)*5, vy:Math.sin(this.angle)*5, life:0.2, color:'#fff', size:8, type:'slash'});
+            let t=this.findNearest(['player','chaos','mtf','security','riot','director'],40); if(t) t.takeDamage(15);
+        } else {
+            let isShotgun=(this.type==='security-player'), count=isShotgun?6:1, spread=isShotgun?0.3:0.1;
+            let dmg=isShotgun?12:(this.type==='player'?8:(this.type==='recruited-d'?10:15));
+            for(let i=0;i<count;i++) {
+                let a=Math.atan2(ty-this.y,tx-this.x); if(count>1)a+=rand(-spread,spread); if(this.type==='player')a+=rand(-0.05,0.05);
+                GAME.particles.push({x:this.x+Math.cos(a)*20, y:this.y+Math.sin(a)*20, vx:Math.cos(a)*2, vy:Math.sin(a)*2, life:0.15, color:'#ffaa00', size:5, type:'muzzle'});
+                let bx=this.x+Math.cos(a)*20, by=this.y+Math.sin(a)*20;
+                if(isFinite(bx)&&isFinite(by)) GAME.bullets.push(new Bullet(bx,by,a,this.team,dmg));
+            }
+        }
+    }
+    takeDamage(amt) {
+        if(this.type==='scp-173'||this.type==='scp-079') return;
+        this.hp-=amt;
+        for(let i=0;i<3;i++) GAME.particles.push({x:this.x,y:this.y,vx:rand(-4,4),vy:rand(-4,4),life:0.5,color:'#900',size:3,type:'blood'});
+        if(this.hp<=0) {
+            this.dead=true;
+            if(this.type==='recruited-d') GAME.recruitedCount=Math.max(0,GAME.recruitedCount-1);
+            if(this.type==='director') { if(!GAME.entities.some(e=>e.type==='director'&&!e.dead)) { GAME.directorSquadAlive=false; GAME.directorSquadCooldown=600; addLog("Manager squad total annihilation.", "warn"); } }
+            if(this.team==='scp'||this.type==='scp-173') { GAME.kills++; document.getElementById('kill-val').innerText=GAME.kills; checkMTFWave(); if(this.type==='scp-173') addLog("SCP-173 收容", "log-info"); }
+            if(this.type==='player'||this.type==='security-player') { gameOver("Died"); addLog("Vital signs disappeared.", "danger"); }
+        }
+    }
+    draw(ctx) {
+        if(this.dead) return;
+        ctx.save(); ctx.translate(this.x, this.y);
+        if(this.type==='scp-173') { ctx.rotate(this.angle); if(this.image) ctx.drawImage(this.image,-22,-22,44,44); ctx.restore(); }
+        else if(this.type==='scp-079') {
+            if(this.image) ctx.drawImage(GAME.scp079Active?this.image:Assets.scp079Unplugged, -25,-25,50,50); 
+            ctx.restore(); // 【修复】必须恢复上下文，否则会导致后续所有绘制（子弹、其他实体）坐标错乱
+        }
+        else {
+            ctx.rotate(this.angle);
+            if(this.glowColor) { ctx.globalCompositeOperation='screen'; ctx.fillStyle=this.glowColor; ctx.beginPath(); ctx.arc(0,0,this.radius+12,0,Math.PI*2); ctx.fill(); ctx.globalCompositeOperation='source-over'; }
+            if(this.image) ctx.drawImage(this.image,-20,-20,40,40);
+            ctx.restore();
+        }
+        if(this.hp<this.maxHp && this.type!=='scp-173' && this.type!=='scp-079') {
+            ctx.fillStyle='red'; ctx.fillRect(this.x-15,this.y-25,30,4);
+            ctx.fillStyle='#0f0'; ctx.fillRect(this.x-15,this.y-25,30*(this.hp/this.maxHp),4);
+        }
+    }
+}
+
+// --- 子弹类 (高亮显示) ---
+class Bullet {
+    constructor(x,y,angle,team,dmg) { this.x=x; this.y=y; this.vx=Math.cos(angle)*22; this.vy=Math.sin(angle)*22; this.team=team; this.life=50; this.dead=false; this.damage=dmg; if(!isFinite(x)||!isFinite(y)) this.dead=true; }
+    update() { this.x+=this.vx; this.y+=this.vy; this.life--; if(this.life<=0) this.dead=true;
+        for(let w of GAME.walls) if(this.x>w.x&&this.x<w.x+w.w&&this.y>w.y&&this.y<w.y+w.h) { this.dead=true; GAME.particles.push({x:this.x,y:this.y,vx:0,vy:0,life:0.2,color:'#aaa',size:2,type:'spark'}); return; }
+        for(let e of GAME.entities) {
+            if(e.dead||e.type==='scp-173'||e.type==='scp-079') continue;
+            let ff=false; if(['security','mtf'].includes(this.team)&&['security','mtf'].includes(e.team)) ff=true; if(['player','chaos'].includes(this.team)&&['player','chaos'].includes(e.team)) ff=true;
+            if(!ff && dist(this.x,this.y,e.x,e.y)<e.radius+5) { e.takeDamage(this.damage); this.dead=true; return; }
+        }
+    }
+    draw(ctx) {
+        ctx.save();
+        ctx.fillStyle = '#FFFFFF'; 
+        ctx.shadowBlur = 15;       
+        ctx.shadowColor = '#FFFF00'; 
+        ctx.beginPath(); ctx.arc(this.x, this.y, 5, 0, Math.PI*2); ctx.fill();
+        ctx.restore();
+    }
+}
+
+// --- 游戏逻辑 ---
+function startGame(role) {
+    GAME.playerRole=role; GAME.kills=0; GAME.recruitedCount=0; GAME.directorSquadAlive=false; GAME.directorSquadCooldown=0;
+    GAME.scp079Active=false; GAME.scp079Entity=null; GAME.lightsOn=true; GAME.over=false;
+    GAME.riotTimer=0; GAME.ciTimer=0; GAME.mtfWave=0;
+    document.getElementById('char-select').style.display='none';
+    document.getElementById('ui').style.display='block';
+    document.getElementById('chat-log').style.display='flex';
+    document.getElementById('controls').style.display='block';
+    updateSCP079UI(); updateRoleUI(); initGameLogic();
+}
+function updateSCP079UI() {
+    const el=document.getElementById('scp079-status');
+    if(el) { el.innerText=GAME.scp079Active?"SCP-079: on line":"SCP-079: off line"; el.style.color=GAME.scp079Active?"#0f0":"#aaa"; }
+}
+function updateRoleUI() {
+    const rs=document.getElementById('role-status'), ct=document.getElementById('controls'), ss=document.getElementById('squad-status');
+    if(!rs||!ct||!ss) return;
+    if(GAME.playerRole==='player') {
+        rs.innerText="Level D"; rs.style.color="#ff8800"; ss.innerText="Temporary squad:0 / 3"; ss.style.color="#0f0";
+        ct.innerHTML=`<span class="key">WASD</span> move | <span class="key">mouse</span> shot<br><span class="key">R</span> run | <span class="key">F</span> 医疗<br><span class="key">E</span> power outage | <span class="key">space</span> Calling CI<br><span class="key">G</span> Tmporary D | <span class="key">L</span> Pull out 079's network cable`;
+    } else {
+        rs.innerText="Facility"; rs.style.color="#0044cc"; ss.innerText="Manager squad"; ss.style.color="#0044cc";
+        ct.innerHTML=`<span class="key">WASD</span> move | <span class="key">mouse</span> shot<br><span class="key">R</span> run | <span class="key">F</span> 急救<br><span class="key">E</span> power outage | <span class="key">space</span> Calling squad<br><span class="key">L</span> Pull out 079's network cable`;
+    }
+}
+function initGameLogic() {
+    initAssets(); resize(); generateMap();
+    let sx=GAME.width/2, sy=GAME.height/2;
+    GAME.player = new Entity(sx, sy, GAME.playerRole==='player'?'player':'security-player');
+    if(!GAME.player) { alert("创建失败"); return; }
+    GAME.player.stamina=100; GAME.player.healCd=0; GAME.player.specialCd=0;
+    GAME.entities=[GAME.player]; GAME.bullets=[]; GAME.particles=[];
+    GAME.chaosActive=(GAME.playerRole!=='player');
+    document.getElementById('gameover').style.display='none';
+    document.getElementById('kill-val').innerText='0';
+    document.getElementById('chat-log').innerHTML=`<div class="log-entry log-sys">PA System connecting...</div><div class="log-entry log-info">${GAME.playerRole==='player'?'Welcome back,D-9527。':'Guards on position.'}</div>`;
+    setTimeout(spawnSCP079, 15000);
+    for(let i=0;i<5;i++) spawnSCP();
+    if(GAME.playerRole==='player') {
+        let cnt=Math.floor(rand(6,10));
+        for(let i=0;i<cnt;i++) { let x=rand(200,GAME.width-200), y=rand(200,GAME.height-200); if(dist(x,y,sx,sy)>300) GAME.entities.push(new Entity(x,y,'security')); }
+        addLog(`There are ${cnt} facility guards.`, "info");
+    } else {
+        for(let i=0;i<2;i++) { let a=(Math.PI*2/2)*i; GAME.entities.push(new Entity(sx+Math.cos(a)*50, sy+Math.sin(a)*50, 'security')); }
+        addLog("2 guards follow.", "info");
+        for(let i=0;i<Math.floor(rand(5,9));i++) { let x=rand(200,GAME.width-200), y=rand(200,GAME.height-200); if(dist(x,y,sx,sy)>400) GAME.entities.push(new Entity(x,y,'security')); }
+        for(let i=0;i<3;i++) { let x=rand(200,GAME.width-200), y=rand(200,GAME.height-200); if(dist(x,y,sx,sy)>400) GAME.entities.push(new Entity(x,y,'chaos')); }
+        addLog("Warning. Chaos Insurgency forces have been detected within the facility. All personnel are advised to exercise extreme caution.", "danger");
+    }
+    setInterval(()=>{if(!GAME.over) spawnSCP();}, 4000);
+    if(!GAME.loopRunning) { GAME.loopRunning=true; loop(); }
+}
+
+function spawnSCP079() {
+    if(GAME.over||!GAME.player) return;
+    if(GAME.scp079Active && GAME.scp079Entity && !GAME.scp079Entity.dead) return;
+    let x=rand(300, GAME.width-300), y=rand(300, GAME.height-300);
+    while(dist(x,y,GAME.player.x,GAME.player.y) < 800) {
+        x=rand(300, GAME.width-300); y=rand(300, GAME.height-300);
+    }
+    const new079 = new Entity(x, y, 'scp-079');
+    GAME.scp079Entity = new079;
+    GAME.entities.push(new079);
+    GAME.scp079Active = true;
+    updateSCP079UI();
+    addLog("SCP-079 has infiltrated the PA broadcasting system。", "log-079");
+    addLog("Use L to pull out the network cable", "log-sys");
+    showBroadcastBanner("SCP-079: I am in control now.", true);
+}
+
+function toggleSprint() { if(!GAME.player||GAME.player.dead) return; if(GAME.player.stamina<=0){addLog("体力耗尽","warn");setTimeout(()=>GAME.player.stamina=20,2000);return;} GAME.player.isSprinting=!GAME.player.isSprinting; }
+function tryHeal() { if(!GAME.player||GAME.player.dead||GAME.player.healCd>0) return; let h=(GAME.playerRole==='security')?60:40; GAME.player.hp=Math.min(100,GAME.player.hp+h); GAME.player.healCd=(GAME.playerRole==='security')?500:300; addLog(`Medical kit (+${h})`, "info"); }
+function trySpecialAbility() {
+    if(!GAME.player||GAME.player.dead||GAME.player.specialCd>0) return;
+    if(GAME.playerRole==='player') {
+        if(!GAME.chaosActive) { GAME.chaosActive=true; addLog("Warning. Chaos Insurgency forces have been detected within the facility. All personnel are advised to exercise extreme caution.", "danger"); showBroadcastBanner("CI invade!"); }
+        let c=Math.floor(rand(2,4)); for(let i=0;i<c;i++) { let a=(Math.PI*2/c)*i+rand(-0.5,0.5); GAME.entities.push(new Entity(GAME.player.x+Math.cos(a)*40, GAME.player.y+Math.sin(a)*40, 'chaos')); }
+        GAME.player.specialCd=600; addLog("CI deploed", "warn");
+    } else {
+        if(GAME.directorSquadAlive||GAME.directorSquadCooldown>0) { addLog("You unable to deploy CI again", "warn"); return; }
+        let c=Math.floor(rand(3,6)); addLog(`Calling the manager squad (${c} people)`, "info");
+        for(let i=0;i<c;i++) { let a=(Math.PI*2/c)*i+rand(-0.2,0.2), d=60+i*15; let m=new Entity(GAME.player.x+Math.cos(a)*d, GAME.player.y+Math.sin(a)*d, 'director'); m.squadLeader=GAME.player; m.squadOffset={x:Math.cos(a+Math.PI/4)*40, y:Math.sin(a+Math.PI/4)*40}; GAME.entities.push(m); }
+        GAME.directorSquadAlive=true; GAME.player.specialCd=200;
+    }
+}
+function tryRecruit() {
+    if(GAME.playerRole!=='player'||!GAME.player||GAME.player.dead) return;
+    if(GAME.recruitedCount>=3) { addLog("Full", "warn"); return; }
+    let t=null, m=100;
+    for(let e of GAME.entities) if(e.type==='riot-d'&&!e.dead) { let d=dist(GAME.player.x,GAME.player.y,e.x,e.y); if(d<m){m=d;t=e;} }
+    if(t) { t.type='recruited-d'; t.team='player'; t.image=Assets.recruitedD; t.glowColor='rgba(0,255,0,0.5)'; t.fireRate=150; t.isMelee=false; GAME.recruitedCount++; addLog(`征用成功 (${GAME.recruitedCount}/3)`, "recruit"); }
+    else addLog("No D around here.", "warn");
+}
+function tryUnplug079() {
+    if(!GAME.player||GAME.player.dead) return;
+    let t=GAME.scp079Entity;
+    if(!t||t.dead) t=GAME.entities.find(e=>e.type==='scp-079'&&!e.dead);
+    if(t) GAME.scp079Entity=t;
+    if(!t||!GAME.scp079Active) { addLog("No SCP-079 here", "sys"); return; }
+    if(dist(GAME.player.x,GAME.player.y,t.x,t.y)<60) {
+        GAME.scp079Active=false; t.image=Assets.scp079Unplugged; updateSCP079UI();
+        addLog("Network cable pulled out", "log-info"); showBroadcastBanner("Broadcast system restored. Central AI back in control.", false);
+    } else addLog("So far.", "warn");
+}
+function tryInteract() { if(!GAME.player||GAME.player.dead) return; for(let s of GAME.switches) if(dist(GAME.player.x,GAME.player.y,s.x,s.y)<60) { toggleLights(s,false); s.toggled=true; setTimeout(()=>s.toggled=false,500); break; } }
+function toggleLights(s, byEnemy=false) {
+    GAME.lightsOn=!GAME.lightsOn;
+    const el=document.getElementById('light-status'), pel=document.getElementById('power-status');
+    if(el) { el.innerText="Lighting sysytem:"+(GAME.lightsOn?"On":"Off"); el.style.color=GAME.lightsOn?"#0f0":"#ffaa00"; }
+    if(pel) { pel.innerText="Power sysytem:"+(GAME.lightsOn?"On":"Off"); if(GAME.lightsOn)pel.classList.remove('off');else pel.classList.add('off'); }
+    let msg=GAME.lightsOn?"Power system restore.":(byEnemy?"Warning!Power system off!":"Warning!Power sysytem off!");
+    addLog(msg, GAME.lightsOn?"info":"danger"); showBroadcastBanner(msg);
+    if(GAME.playerRole==='player') {
+        let cnt=0; GAME.entities.forEach(e=>{if(e.team==='security'&&!e.dead&&!e.isTurret&&dist(e.x,e.y,s.x,s.y)<600){e.investigateTarget={x:s.x,y:s.y};e.investigateTimer=0;cnt++;}});
+        if(cnt>0) addLog(`${cnt} facility guard search...`, "warn");
+    }
+}
+function checkMTFWave() {
+    if(GAME.kills>0&&GAME.kills%5===0&&GAME.mtfWave<GAME.kills/5) {
+        GAME.mtfWave++;
+        let type='mtf-nine', name="Nine Tile Fox", msg="";
+        if(GAME.kills>=10){type='mtf-nuke';name="Hammer Down";} if(GAME.kills>=20){type='mtf-hand';name="Red Right Hand";}
+        if(type==='mtf-nine') msg="Attention. Mobile Task Force Epsilon-11, 'Nine-Tailed Fox', is now entering the facility. All personnel must remain in their current locations and await further instructions. Resistance will be met with lethal force.";
+        else if(type==='mtf-nuke') msg="Attention. Protocol Hammer Down has been authorized by the O5 Council.";
+        else msg="All personnel are to cease operations and submit to Alpha-1 command immediately. Resistance will be terminated.";
+        showBroadcastBanner(msg);
+        addLog(`${name} enter!`, GAME.playerRole==='security'?"info":"danger");
+        let c=Math.floor(rand(5,8)), leader=null;
+        for(let i=0;i<c;i++) setTimeout(()=>{let x=Math.random()<0.5?50:GAME.width-50, y=rand(50,GAME.height-50), m=new Entity(x,y,type); if(i===0)leader=m; else{m.squadLeader=leader; let a=(Math.PI/(c-1))*(i-1)-Math.PI/2; m.squadOffset={x:Math.cos(a)*40+20, y:Math.sin(a)*40};} GAME.entities.push(m);}, i*300);
+    }
+}
+function spawnGlobalEvents() {
+    if(GAME.over) return;
+    GAME.riotTimer++; if(GAME.riotTimer>900) { GAME.riotTimer=0; let c=Math.floor(rand(4,8)); addLog(`Attention. The containment of Class-D personnel has been lost.`, "danger"); showBroadcastBanner("Attention. The containment of Class-D personnel has been lost."); for(let i=0;i<c;i++){let side=Math.floor(rand(0,4)),x,y; if(side===0){x=rand(0,GAME.width);y=-50;}else if(side===1){x=GAME.width+50;y=rand(0,GAME.height);}else if(side===2){x=rand(0,GAME.width);y=GAME.height+50;}else{x=-50;y=rand(0,GAME.height);} GAME.entities.push(new Entity(x,y,'riot-d'));} }
+    GAME.ciTimer++; if(GAME.ciTimer>1200) { GAME.ciTimer=0; let c=Math.floor(rand(2,4)); addLog(`CI enter the facility (${c} people)`, "warn"); for(let i=0;i<c;i++){let side=Math.floor(rand(0,4)),x,y; if(side===0){x=rand(0,GAME.width);y=-50;}else if(side===1){x=GAME.width+50;y=rand(0,GAME.height);}else if(side===2){x=rand(0,GAME.width);y=GAME.height+50;}else{x=-50;y=rand(0,GAME.height);} GAME.entities.push(new Entity(x,y,'chaos'));} }
+    if(GAME.directorSquadCooldown>0) GAME.directorSquadCooldown--;
+}
+function generateMap() {
+    GAME.walls=[]; GAME.rooms=[]; GAME.switches=[];
+    GAME.walls.push({x:-50,y:-50,w:GAME.width+100,h:50},{x:-50,y:GAME.height,w:GAME.width+100,h:50},{x:-50,y:0,w:50,h:GAME.height},{x:GAME.width,y:0,w:50,h:GAME.height});
+    const cols=8, rows=6, cW=GAME.width/cols, cH=GAME.height/rows, cs=60;
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) if(Math.random()>0.8) GAME.rooms.push({x:c*cW+cs, y:r*cH+cs, w:cW-cs*2, h:cH-cs*2});
+    for(let i=0;i<100;i++) GAME.walls.push({x:rand(50,GAME.width-100), y:rand(50,GAME.height-100), w:rand(100,400), h:rand(20,40)});
+    for(let i=0;i<6;i++) GAME.switches.push({x:rand(200,GAME.width-200), y:rand(200,GAME.height-200), toggled:false});
+}
+function spawnSCP() {
+    if(GAME.entities.filter(e=>e.team==='scp').length>20) return;
+    let x=rand(100,GAME.width-100), y=rand(100,GAME.height-100);
+    if(Math.random()<0.1 && !GAME.entities.some(e=>e.type==='scp-173')) { GAME.entities.push(new Entity(x,y,'scp-173')); addLog("Attention. Euclid-class SCP, SCP-173, has breached containment.", "log-danger"); }
+    else GAME.entities.push(new Entity(x,y,'scp'));
+}
+
+// --- 主循环 (严格渲染顺序 & 坐标修复) ---
+function loop() {
+    if(GAME.over) return;
+    requestAnimationFrame(loop);
+    try {
+        // 1. 清屏
+        ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+        ctx.fillStyle='#ddd'; ctx.fillRect(0,0,canvas.width,canvas.height);
+
+        // 2. 更新逻辑
+        if(GAME.player&&!GAME.player.dead) { 
+            if(!isFinite(GAME.player.x)||!isFinite(GAME.player.y)){GAME.player.x=GAME.width/2;GAME.player.y=GAME.height/2;} 
+            GAME.player.update(); 
+        }
+        spawnGlobalEvents();
+
+        // 提示
+        let showHint=false, hintType='';
+        if(GAME.playerRole==='player'&&GAME.recruitedCount<3&&GAME.player&&!GAME.player.dead) for(let e of GAME.entities) if(e.type==='riot-d'&&!e.dead&&dist(GAME.player.x,GAME.player.y,e.x,e.y)<100){showHint=true;hintType='recruit';break;}
+        if(GAME.scp079Active&&GAME.player&&!GAME.player.dead) { let t=GAME.scp079Entity; if(!t||t.dead)t=GAME.entities.find(e=>e.type==='scp-079'&&!e.dead); if(t&&dist(GAME.player.x,GAME.player.y,t.x,t.y)<60){showHint=true;hintType='unplug';} }
+        document.getElementById('recruit-hint').style.display=(hintType==='recruit')?'block':'none';
+        document.getElementById('interaction-hint').style.display=(hintType==='unplug')?'block':'none';
+
+        // 【关键修复】相机逻辑：严格锁定玩家中心，并限制在地图范围内
+        // 相机
+        let camX=0, camY=0;
+        if(GAME.player&&isFinite(GAME.player.x)&&isFinite(GAME.player.y)) {
+            camX=GAME.player.x-canvas.width/2; 
+            camY=GAME.player.y-canvas.height/2;
+    
+        // 修复：确保 min 的比较值至少为 0，防止 canvas 大于地图时出现负数边界
+            let maxX = Math.max(0, GAME.width - canvas.width);
+            let maxY = Math.max(0, GAME.height - canvas.height);
+    
+            camX=Math.max(0, Math.min(camX, maxX)); 
+            camY=Math.max(0, Math.min(camY, maxY)); 
+    
+            GAME.camera.x=camX; 
+            GAME.camera.y=camY;
+        }
+
+        // 更新实体/子弹/粒子
+        for(let i=GAME.entities.length-1;i>=0;i--) { 
+            let e=GAME.entities[i]; 
+            try{
+                if(!e.dead&&isFinite(e.x)&&isFinite(e.y)) e.update();
+                else if(!e.dead) e.dead=true;
+            }catch(err){e.dead=true;} 
+        }
+        GAME.entities=GAME.entities.filter(e=>!e.dead);
+        
+        GAME.bullets.forEach(b=>b.update()); 
+        GAME.bullets=GAME.bullets.filter(b=>!b.dead);
+        
+        GAME.particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.life-=0.05;}); 
+        GAME.particles=GAME.particles.filter(p=>p.life>0);
+
+        // --- 绘制阶段 (绝对顺序) ---
+        ctx.save(); 
+        // 应用相机平移
+        ctx.translate(-camX, -camY);
+
+        // A. 地图背景
+        ctx.fillStyle='#ccc'; ctx.fillRect(0,0,GAME.width,GAME.height);
+        ctx.fillStyle='#bbb'; GAME.rooms.forEach(r=>ctx.fillRect(r.x,r.y,r.w,r.h));
+        GAME.walls.forEach(w=>{
+            // 简单的视锥体剔除优化，但不影响绘制逻辑
+            if(w.x+w.w<camX||w.x>camX+canvas.width||w.y+w.h<camY||w.y>camY+canvas.height) return; 
+            for(let wy=w.y;wy<w.y+w.h;wy+=64)
+                for(let wx=w.x;wx<w.x+w.w;wx+=64)
+                    if(Assets.wall) ctx.drawImage(Assets.wall,wx,wy);
+        });
+
+        // B. 开关
+        GAME.switches.forEach(s=>{
+            let img=GAME.lightsOn?Assets.switchOn:Assets.switchOff; 
+            if(s.toggled) ctx.globalAlpha=0.6; 
+            if(img) ctx.drawImage(img,s.x-15,s.y-15); 
+            ctx.globalAlpha=1.0; 
+            if(GAME.player&&dist(GAME.player.x,GAME.player.y,s.x,s.y)<60){
+                ctx.fillStyle='#000'; ctx.font='bold 14px Arial'; ctx.fillText("按 E",s.x-12,s.y-20);
+            }
+        });
+
+        // C. 实体 (包含玩家)
+        GAME.entities.sort((a,b)=>a.y-b.y);
+        GAME.entities.forEach(e=>{
+            // 【关键】不再手动判断是否在屏幕内，让 Canvas 自动处理
+            // 只要坐标有效就绘制
+            try{
+                if(isFinite(e.x)&&isFinite(e.y)) e.draw(ctx);
+            }catch(err){}
+        });
+
+        // D. 子弹 (关键：在光照前绘制，且无裁剪)
+        GAME.bullets.forEach(b=>{
+            if(!b.dead&&isFinite(b.x)&&isFinite(b.y)) b.draw(ctx);
+        });
+
+        // E. 粒子
+        GAME.particles.forEach(p=>{
+            ctx.globalAlpha=Math.max(0,p.life);
+            ctx.fillStyle=p.color;
+            if(p.type==='slash'){
+                ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(Math.atan2(p.vy,p.vx));
+                ctx.beginPath(); ctx.moveTo(-10,-5); ctx.lineTo(10,0); ctx.lineTo(-10,5); ctx.fill(); ctx.restore();
+            }else{
+                ctx.fillRect(p.x,p.y,p.size,p.size);
+            }
+            ctx.globalAlpha=1.0;
+        });
+
+        ctx.restore(); // 恢复坐标系，准备绘制光照
+
+        // F. 光照 (最后绘制，覆盖一切)
+        if(GAME.player&&isFinite(GAME.player.x)&&isFinite(GAME.player.y)) {
+            const px=GAME.player.x-camX, py=GAME.player.y-camY;
+            if(isFinite(px)&&isFinite(py)) {
+                if(!GAME.lightsOn) {
+                    const grad=ctx.createRadialGradient(px,py,150,px,py,600);
+                    grad.addColorStop(0,'rgba(0,0,0,0)'); grad.addColorStop(0.4,'rgba(0,0,0,0.85)'); grad.addColorStop(1,'rgba(0,0,0,0.98)');
+                    ctx.fillStyle=grad; ctx.fillRect(0,0,canvas.width,canvas.height);
+                    ctx.save(); ctx.globalCompositeOperation='destination-out';
+                    GAME.entities.forEach(e=>{
+                        if(e.dead||!isFinite(e.x))return; 
+                        let sx=e.x-camX,sy=e.y-camY; 
+                        if(sx>-100&&sx<canvas.width+100&&sy>-100&&sy<canvas.height+100){
+                            const eg=ctx.createRadialGradient(sx,sy,0,sx,sy,100);
+                            eg.addColorStop(0,'rgba(0,0,0,1)');eg.addColorStop(1,'rgba(0,0,0,0)');
+                            ctx.fillStyle=eg;ctx.beginPath();ctx.arc(sx,sy,100,0,Math.PI*2);ctx.fill();
+                        }
+                    });
+                    ctx.restore();
+                } else {
+                    const grad=ctx.createRadialGradient(px,py,400,px,py,900);
+                    grad.addColorStop(0,'rgba(0,0,0,0)'); grad.addColorStop(1,'rgba(0,0,0,0.3)');
+                    ctx.fillStyle=grad; ctx.fillRect(0,0,canvas.width,canvas.height);
+                }
+            }
+        }
+
+        drawMinimapFixed();
+    } catch(e) { console.error("Loop error:",e); const d=document.getElementById('debug-overlay'); if(d){d.innerText="错误:"+e.message;d.style.display='block';} }
+}
+
+function drawMinimapFixed() {
+    if(!GAME.player) return;
+    const size=160, scale=size/GAME.width, ox=canvas.width-size-20, oy=20, oh=size*(GAME.height/GAME.width);
+    ctx.save(); ctx.setTransform(1,0,0,1,0,0);
+    ctx.fillStyle='rgba(20,20,20,0.9)'; ctx.fillRect(ox,oy,size,oh); ctx.strokeStyle='#0f0'; ctx.strokeRect(ox,oy,size,oh);
+    GAME.entities.forEach(e=>{if(e.dead)return; let mx=ox+e.x*scale, my=oy+e.y*scale;
+        if(e.team==='player'||e.type==='security-player'){ctx.fillStyle='#0f0';ctx.fillRect(mx-2,my-2,4,4);}
+        else if(e.team==='security'||e.type==='turret'||e.type==='director'){ctx.fillStyle=(GAME.playerRole==='player'&&GAME.chaosActive)?'#f00':'#0044cc';if(e.type==='director')ctx.fillStyle='#00ffff';ctx.fillRect(mx-1,my-1,2,2);}
+        else if(e.team==='mtf'){ctx.fillStyle=(GAME.playerRole==='security')?'#0044cc':'#f00';ctx.fillRect(mx-1,my-1,2,2);}
+        else if(e.team==='chaos'){ctx.fillStyle=(GAME.playerRole==='player')?'#fa0':'#f00';ctx.fillRect(mx-1,my-1,2,2);}
+        else if(e.type==='riot-d'){ctx.fillStyle='#ff6600';ctx.fillRect(mx-1,my-1,2,2);}
+        else if(e.type==='recruited-d'){ctx.fillStyle='#0f0';ctx.fillRect(mx-1,my-1,2,2);}
+        else if(e.type==='scp-173'){ctx.fillStyle='#888';ctx.fillRect(mx-2,my-2,4,4);}
+        else if(e.type==='scp-079'){ctx.fillStyle='#0f0';ctx.beginPath();ctx.arc(mx,my,3,0,Math.PI*2);ctx.fill();}
+        else{ctx.fillStyle='#f00';ctx.fillRect(mx-1,my-1,2,2);}
+    });
+    ctx.restore();
+}
+
+initInput();
+</script>
+</body>
+</html>
